@@ -1,5 +1,5 @@
 from watch import parse,Path,pd,json,groups,save
-names=list(groups["示例"])
+names=list(groups["Watchlist"])
 prices=pd.DataFrame({n:parse(Path('daily',n+'.json').read_bytes(),n) for n in names})
 prices=prices.dropna()
 if len(prices)<252: raise ValueError("Need 252 shared sessions")
@@ -21,23 +21,23 @@ for n,x in prices.items():
     macd=ema(x,12)-ema(x,26)
     def revert(entry,exit):
         return pd.Series(float('nan'),index=x.index).mask(entry,1).mask(exit,0).ffill().fillna(0)
-    rules={'持有':x>0,'双均线':m>=x.rolling(50).mean(),'MACD':macd>ema(macd,9),'RSI':revert(rsi<30,rsi>=50),'布林带':revert(x<m-2*sd,x>=m)}
+    rules={'Hold':x>0,'MA20_50':m>=x.rolling(50).mean(),'MACD':macd>ema(macd,9),'RSI':revert(rsi<30,rsi>=50),'Bollinger':revert(x<m-2*sd,x>=m)}
     import numpy as np
     rules['5/20']=x.rolling(5).mean()>m
-    rules['10日突破']=revert(x>x.shift().rolling(10).max(),x<x.shift().rolling(5).min())
+    rules['Breakout10']=revert(x>x.shift().rolling(10).max(),x<x.shift().rolling(5).min())
     starts=np.arange(100,len(x)-21)
     indices=starts[:,None]+np.arange(21)
     for rule,target in rules.items():
         pos=target.astype(int).values[indices-1]
         trades=np.abs(np.diff(pos,axis=1,prepend=0,append=0)).sum(axis=1)
         r=np.prod(1+pos*gbp[n].pct_change().values[indices+1],axis=1)*.9985**trades-1
-        if rule=='持有':
+        if rule=='Hold':
             base=r
             assert np.allclose(base,gbp[n].values[starts+21]/gbp[n].values[starts]*.9985**2-1)
-        for period,mask in [('全部',starts>=100),('近一年',x.index[starts]>='2025-12-15'),('不重叠',(starts[-1]-starts)%21==0),('出现新入场',target.astype(int).diff().values[starts-1]==1)]:
+        for period,mask in [('All',starts>=100),('Trailing year',x.index[starts]>='2025-12-15'),('Non-overlapping',(starts[-1]-starts)%21==0),('New entry',target.astype(int).diff().values[starts-1]==1)]:
             a=r[mask]; b=base[mask]
             if len(a): rows.append([n,rule,period,len(a),*((np.array([(a>b+1e-10).mean(),(a>0).mean(),a.mean(),(a-b).mean(),a.min(),(trades[mask]==0).mean()])*100).round(2))])
-df=pd.DataFrame(rows,columns='代码 策略 时段 样本数 跑赢率% 盈利率% 平均收益% 平均超额百分点 最差% 空仓率%'.split())
-df.to_csv('月度对比.csv',index=False,encoding='utf-8-sig')
+df=pd.DataFrame(rows,columns='Symbol Strategy Period Windows BeatRate% ProfitRate% MeanReturn% MeanExcessPP Worst% IdleRate%'.split())
+df.to_csv('monthly.csv',index=False,encoding='utf-8-sig')
 print(x.index[100],x.index[-1])
-print(df[(df.时段.isin(['全部','近一年'])) | (df.策略.isin(['MACD','RSI']))].to_string(index=False))
+print(df[(df.Period.isin(['All','Trailing year'])) | (df.Strategy.isin(['MACD','RSI']))].to_string(index=False))

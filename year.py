@@ -18,10 +18,10 @@ for n in symbols:
     macd=ema(x,12)-ema(x,26)
     def revert(entry,exit):
         return pd.Series(float('nan'),index=x.index).mask(entry,1).mask(exit,0).ffill().fillna(0)
-    rules={'持有':x>0,'双均线':m>=x.rolling(50).mean(),'MACD':macd>ema(macd,9),'RSI':revert(rsi<30,rsi>=50),'布林带':revert(x<m-2*sd,x>=m)}
+    rules={'Hold':x>0,'MA20_50':m>=x.rolling(50).mean(),'MACD':macd>ema(macd,9),'RSI':revert(rsi<30,rsi>=50),'Bollinger':revert(x<m-2*sd,x>=m)}
     import numpy as np
     rules['5/20']=x.rolling(5).mean()>m
-    rules['10日突破']=revert(x>x.shift().rolling(10).max(),x<x.shift().rolling(5).min())
+    rules['Breakout10']=revert(x>x.shift().rolling(10).max(),x<x.shift().rolling(5).min())
     rules['50/200']=x.rolling(50).mean()>x.rolling(200).mean()
     idx=x.index
     starts=idx.searchsorted(pd.date_range(max(idx[200],pd.Timestamp('2022-11-01')),idx[-1],freq='MS'))
@@ -35,9 +35,9 @@ for n in symbols:
         for i in starts:
             j=end(i)
             if j>=len(idx): continue
-            for kind in (['持有'] if rule=='持有' else ['跟随','等待']):
+            for kind in (['Hold'] if rule=='Hold' else ['Follow','Wait']):
                 z=pos[i:j].copy()
-                if kind=='等待':
+                if kind=='Wait':
                     z[:]=0
                     future=buys[(buys>=i)&(buys<j)]
                     if len(future): z[future[0]-i:]=1
@@ -46,31 +46,31 @@ for n in symbols:
                 curve=np.r_[1,(1+returns*z)].cumprod()*.9985**trades.cumsum()
                 dd=(curve/np.maximum.accumulate(np.r_[1,curve])[1:]-1).min()
                 base=p.iloc[j]/p.iloc[i]*.9985**2-1
-                if kind=='持有': assert abs(curve[-1]-1-base)<1e-8
+                if kind=='Hold': assert abs(curve[-1]-1-base)<1e-8
                 rows.append([n,kind,rule,idx[i].date(),idx[j].date(),curve[-1]-1,dd,base,trades.sum()])
-df=pd.DataFrame(rows,columns='代码 模式 规则 开始 结束 收益 回撤 基准 交易次数'.split())
-df['超额']=df.收益-df.基准
-df['跑赢']=df.超额>1e-8
-df['盈利']=df.收益>0
-df['交易']=df.交易次数>0
-df.to_csv('一年窗口.csv',encoding='utf-8-sig',index=False)
-ev=pd.DataFrame(events,columns='代码 规则 买入 卖出 持有一年收益'.split())
-ev.to_csv('信号后一年.csv',encoding='utf-8-sig',index=False)
-g=df.groupby(['代码','模式','规则'],sort=False).agg(窗口=('收益','size'),中位=('收益','median'),平均=('收益','mean'),最低=('收益','min'),最深回撤=('回撤','min'),跑赢率=('跑赢','mean'),盈利率=('盈利','mean'),中位超额=('超额','median'),参与率=('交易','mean'),交易次数=('交易次数','mean')).reset_index()
-g.to_csv('一年汇总.csv',index=False,encoding='utf-8-sig')
+df=pd.DataFrame(rows,columns='Symbol Mode Rule Start End Return Drawdown Benchmark Trades'.split())
+df['Excess']=df.Return-df.Benchmark
+df['Outperformed']=df.Excess>1e-8
+df['Positive']=df.Return>0
+df['Traded']=df.Trades>0
+df.to_csv('annual_windows.csv',encoding='utf-8-sig',index=False)
+ev=pd.DataFrame(events,columns='Symbol Rule Entry Exit YearReturn'.split())
+ev.to_csv('annual_entries.csv',encoding='utf-8-sig',index=False)
+g=df.groupby(['Symbol','Mode','Rule'],sort=False).agg(Windows=('Return','size'),Median=('Return','median'),Mean=('Return','mean'),Minimum=('Return','min'),WorstDrawdown=('Drawdown','min'),BeatRate=('Outperformed','mean'),ProfitRate=('Positive','mean'),MedianExcess=('Excess','median'),Participation=('Traded','mean'),Trades=('Trades','mean')).reset_index()
+g.to_csv('annual_summary.csv',index=False,encoding='utf-8-sig')
 for n in symbols:
-    a=g[g.代码==n]
-    print(n,a.窗口.iloc[0],*[f'{r.模式}{r.规则} {r.中位:.0%}/{r.最低:.0%}/{r.最深回撤:.0%}/{r.跑赢率:.0%}' for r in [a.iloc[0]]+[a[a.模式==k].nlargest(1,'中位').iloc[0] for k in ['跟随','等待']]])
-print(g[(g.跑赢率>=.6)&(g.窗口>20)].round(2).to_string(index=False))
-html="""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>一年策略观察</title><style>body{max-width:1100px;margin:4% auto;padding:12px;font:16px/1.65 system-ui;color:#173849}details{border-top:1px solid #c5d6db;padding:12px;overflow:auto}summary{cursor:pointer;font-weight:700}table{border-collapse:collapse;width:100%;white-space:nowrap}td,th{padding:6px;text-align:right;border-bottom:1px solid #ddd}th{background:#e3f3f2}p{max-width:900px}</style><h1>一年策略观察 · 年度比较</h1>
-<p>每月首个有效交易日开始，一周年首个有效交易日结束。窗口高度重叠，样本数量因标的而异。按同一标的同一期限比较。历史排名受选股和参数影响，不代表未来收益。</p>
-<p>持有＝开始即买。等待＝等下一个新买入信号后持有至统一到期，全期无信号收益为零。跟随＝按前日目标仓位进出。双均线为20/50，其他均线按标注天数；MACD 12/26/9；RSI14 低于30入、达到50出；布林带20日下轨外入、回到均线出（两倍样本标准差）；突破过去10日收盘高点入、跌破过去5日低点出。</p>
-<p>Yahoo Finance 复权日线，各市场独立，剔除空值。原币信号、英镑收益，美元按 GBPUSD 换算，缺汇率最多沿用4天。前200日预热，下一有效日收盘成交，单边0.15%，到期卖出，现金无息，不另计滑点和税费。最深回撤是所有窗口内最严重的峰谷跌幅。交易次数为平均单边次数。跑赢率为严格超过直接持有的窗口比例。</p>"""
+    a=g[g.Symbol==n]
+    print(n,a.Windows.iloc[0],*[f'{r.Mode} {r.Rule} {r.Median:.0%}/{r.Minimum:.0%}/{r.WorstDrawdown:.0%}/{r.BeatRate:.0%}' for r in [a.iloc[0]]+[a[a.Mode==k].nlargest(1,'Median').iloc[0] for k in ['Follow','Wait']]])
+print(g[(g.BeatRate>=.6)&(g.Windows>20)].round(2).to_string(index=False))
+html="""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>One-year strategy review</title><style>body{max-width:1100px;margin:4% auto;padding:12px;font:16px/1.65 system-ui;color:#173849}details{border-top:1px solid #c5d6db;padding:12px;overflow:auto}summary{cursor:pointer;font-weight:700}table{border-collapse:collapse;width:100%;white-space:nowrap}td,th{padding:6px;text-align:right;border-bottom:1px solid #ddd}th{background:#e3f3f2}p{max-width:900px}</style><h1>One-year strategy review · Rolling windows</h1>
+<p>Each window starts on the first available session of a month and ends on the first session on or after its anniversary. Windows overlap. Compare each strategy with holding the same instrument over the same dates.</p>
+<p>Hold buys immediately. Wait enters on the next new signal and holds until the window ends. If no signal occurs, the return is zero. Follow trades each change in the target position.</p>
+<p>Signals use local adjusted closes after 200 sessions of warm-up. Trades execute at the next available close with a 0.15% cost per side, including the final sale. Returns are in GBP. Cash earns no interest. Taxes and slippage are excluded. BeatRate measures the share of windows that beat Hold. Trades counts each side separately.</p>"""
 for n in symbols:
-    a=g[g.代码==n].copy()
-    a.loc[a.模式=='持有','跑赢率']=float('nan')
-    b=ev[ev.代码==n].groupby('规则').持有一年收益.agg(['count','median','min']).rename(columns={'count':'独立入场日期数','median':'中位收益','min':'最低收益'})
-    html+=f'<details><summary>{n}　{symbols[n]}　｜　直接持有中位收益 {a.iloc[0].中位:.1%}</summary>'
-    html+=a.drop(columns='代码').to_html(index=False,border=0,na_rep='—',formatters={**{c:'{:.1%}'.format for c in a.columns[4:-1]},'交易次数':'{:.1f}'.format})
-    html+='<h3>另算 · 新信号入场后持满一年</h3>只统计有完整一年记录的入场，各次持有期仍可能重叠。'+b.to_html(border=0,float_format='{:.1%}'.format)+'</details>'
-save('一年策略.html',html)
+    a=g[g.Symbol==n].copy()
+    a.loc[a.Mode=='Hold','BeatRate']=float('nan')
+    b=ev[ev.Symbol==n].groupby('Rule').YearReturn.agg(['count','median','min']).rename(columns={'count':'EntryDates','median':'MedianReturn','min':'MinReturn'})
+    html+=f'<details><summary>{n} {symbols[n]} | Median buy-and-hold return {a.iloc[0].Median:.1%}</summary>'
+    html+=a.drop(columns='Symbol').to_html(index=False,border=0,na_rep='—',formatters={**{c:'{:.1%}'.format for c in a.columns[4:-1]},'Trades':'{:.1f}'.format})
+    html+='<h3>One year from each new entry</h3>Only completed years count. Holding periods can overlap.'+b.to_html(border=0,float_format='{:.1%}'.format)+'</details>'
+save('annual.html',html)

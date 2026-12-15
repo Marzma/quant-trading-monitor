@@ -8,7 +8,7 @@ import pandas as pd
 
 os.chdir(Path(__file__).resolve().parent)
 from settings import rules
-groups={'示例':{k:k for k in rules}}
+groups={'Watchlist':{k:k for k in rules}}
 symbols={k:v for group in groups.values() for k,v in group.items()}
 now=datetime.now(ZoneInfo('Europe/London'))
 online='--refresh' in sys.argv
@@ -38,13 +38,13 @@ def parse(raw,name):
 def calc(s):
     a,b=s.rolling(20).mean(),s.rolling(50).mean()
     cross=(a>=b).astype(int).diff().where(b.shift().notna())
-    return a,b,cross[cross.abs()==1].map({1:'金叉',-1:'死叉'})
+    return a,b,cross[cross.abs()==1].map({1:'Bullish crossover',-1:'Bearish crossover'})
 
 def chart(s,a,b):
     df=pd.concat([s,a,b],axis=1).tail(60)
     low=df.min().min()
     span=df.max().max()-low or 1
-    svg='<svg viewBox="0 0 300 90" role="img" aria-label="近60个交易日复权价与均线">'
+    svg='<svg viewBox="0 0 300 90" role="img" aria-label="Adjusted closes and moving averages over 60 sessions">'
     for c,color in enumerate(['#9cabb6','#1464dc','#db7900']):
         pts=' '.join(f'{i*5+2},{85-80*(v-low)/span:.1f}' for i,v in enumerate(df.iloc[:,c]))
         svg+=f'<polyline fill="none" stroke="{color}" stroke-width="1.8" points="{pts}"/>'
@@ -71,47 +71,47 @@ def main():
                         raise ValueError('Older data')
                     save(file,r.content)
                 except Exception as exc:
-                    note='更新失败 · 缓存'
+                    note='Refresh failed · Cached'
                     issues.append(name+' '+type(exc).__name__)
             if not online or note:
                 s=parse(cached.read_bytes(),name)
             a,b,cross=calc(s)
             day=str(s.index[-1].date())
             if (now.date()-s.index[-1].date()).days>3:
-                note='行情滞后 '+note
-                issues.append(name+' 数据截至 '+day)
+                note='Stale data '+note
+                issues.append(name+' Data through '+day)
             if name not in seen: seen[name]=day
             if not note and (online or name not in seen):
                 prev=seen.get(name,day)
                 if pd.Timestamp(prev)<s.index[50]:
-                    issues.append(name+' 历史不足以补查')
+                    issues.append(name+' Insufficient history to check missed signals')
                 for dt,signal in cross.items():
                     if str(dt.date())>prev:
                         events.append(f'{name} {dt.date()} {signal} MA20 {a[dt]:.4f} MA50 {b[dt]:.4f}')
                 seen[name]=day
             gap=a.iloc[-1]/b.iloc[-1]-1
-            last=f'{cross.index[-1].date()} · {cross.iloc[-1]}' if len(cross) else '暂无'
-            status=cross.get(s.index[-1],'短线上方' if gap>=0 else '短线下方')
+            last=f'{cross.index[-1].date()} · {cross.iloc[-1]}' if len(cross) else 'None'
+            status=cross.get(s.index[-1],'MA20 above or equal' if gap>=0 else 'MA20 below')
             unit='£' if name.endswith('.L') else '$'
             print(name,day,status,last)
-            cards[name]=f"""<article><header><strong>{name}</strong>{title}</header>
-            <small>{day}　{note}</small><h2>{unit}{s.iloc[-1]:,.2f} <span style="color:{'#08775f' if gap>=0 else '#b14e34'}">{status}</span></h2>
-            {chart(s,a,b)}<header><b>20　{a.iloc[-1]:.3f}</b><em>50　{b.iloc[-1]:.3f}</em></header>
-            <p>均线差幅　{gap:+.2%}</p>最近交叉　{last}</article>"""
+            cards[name]=f"""<article><header><strong>{name}</strong></header>
+            <small>{day} {note}</small><h2>{unit}{s.iloc[-1]:,.2f} <span style="color:{'#08775f' if gap>=0 else '#b14e34'}">{status}</span></h2>
+            {chart(s,a,b)}<header><b>20 {a.iloc[-1]:.3f}</b><em>50 {b.iloc[-1]:.3f}</em></header>
+            <p>MA spread {gap:+.2%}</p>Latest crossover {last}</article>"""
         except Exception as exc:
-            issues.append(name+' 无可用数据 '+type(exc).__name__)
-            cards[name]=f'<article>{name} 暂无可靠数据</article>'
-    html="""<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>双均线观察</title>
-    <style>body{background:#eef3f5;color:#193548;font:15px system-ui;margin:4% auto;width:92%;max-width:1120px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px}article{background:white;padding:22px;border-radius:16px;box-shadow:0 3px 12px #13374909}header,h2{display:flex;justify-content:space-between;align-items:center}strong{font-size:20px}span{font-size:15px}small,footer{color:#526573}b{color:#1464dc}em{color:#a25a00;font-style:normal}footer{margin:24px 0;line-height:1.9}aside{color:#aa4320}</style>"""
-    html+=f'<h1>双均线观察</h1><p>伦敦时间 {now:%Y-%m-%d %H:%M} · {"联网检查" if online else "离线快照"} · 仅观察</p><aside>{" ｜ ".join(issues)}</aside>'
-    html+='<p>近 60 个交易日　灰色 复权收盘价　<b>蓝色 MA20</b>　<em>橙色 MA50</em></p>'
+            issues.append(name+' No data available '+type(exc).__name__)
+            cards[name]=f'<article>{name} No reliable data</article>'
+    html="""<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Moving average dashboard</title>
+    <style>body{background:#eef3f5;color:#193548;font:15px system-ui;margin:4% auto;width:92%;max-width:1120px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px}article{background:white;padding:22px;border-radius:16px;box-shadow:0 3px 12px #13374909}header,h2{display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:center}strong{font-size:20px}span{font-size:13px}small,footer{color:#526573}b{color:#1464dc}em{color:#a25a00;font-style:normal}footer{margin:24px 0;line-height:1.9}aside{color:#aa4320}</style>"""
+    html+=f'<h1>Moving average dashboard</h1><p>London time {now:%Y-%m-%d %H:%M} · {"Online refresh" if online else "Offline snapshot"} · Watch only</p><aside>{" | ".join(issues)}</aside>'
+    html+='<p>Last 60 sessions Gray Adjusted close <b>Blue MA20</b> <em>Orange MA50</em></p>'
     for title,group in groups.items():
         html+=f'<h2>{title} · {len(group)}</h2><main>'+''.join(cards[n] for n in group)+'</main>'
-    html+='<footer>Yahoo Finance 日线 · 各市场独立计算，伦敦证券以英镑显示，美股以美元显示。均线差幅 = MA20 ÷ MA50 − 1。<br>短线上方表示 MA20 ≥ MA50，下方表示 MA20 &lt; MA50。只有从下方转到上方才记金叉，反向为死叉。最近交叉可能发生在过去。<br>行情可能延迟或修订。此页为静态快照，更新后请重新载入。系统不读取账户、不下单。</footer></html>'
-    save('双均线.html',html)
+    html+='<footer>Daily data from Yahoo Finance. Each market uses its own sessions. London prices are in GBP and US prices in USD. Spread = MA20 ÷ MA50 − 1.<br>A bullish crossover occurs when MA20 moves from below MA50 to at or above it. The reverse is bearish. The latest crossover may be historical.<br>Data may be delayed or revised. Reload after refreshing. This dashboard has no brokerage access.</footer></html>'
+    save('dashboard.html',html)
     if events:
         with open('daily/events.log','a') as f: print(*events,sep='\n',file=f)
     save(state,json.dumps(seen))
-    print('新增交叉',events,'异常',issues)
+    print('New crossovers',events,'Issues',issues)
     if issues: sys.exit(1)
 if __name__=='__main__': main()

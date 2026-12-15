@@ -53,8 +53,8 @@ def scan(n,r,s,state):
     key=n+'-'+r
     old=state.get(key)
     f,buy,sell=signals(s,r)
-    if len(s)<210 or f.iloc[-1].isna().any(): raise ValueError('数据不足')
-    if old and pd.Timestamp(old['day']) not in s.index: raise ValueError('缺少上次收盘日')
+    if len(s)<210 or f.iloc[-1].isna().any(): raise ValueError('Insufficient data')
+    if old and pd.Timestamp(old['day']) not in s.index: raise ValueError('Previous session missing')
     position=pd.Series(float('nan'),index=s.index).mask(buy,1).mask(sell,0).ffill()
     changes=position.diff()
     held=old['held'] if old else False
@@ -62,7 +62,7 @@ def scan(n,r,s,state):
         new=True if buy[dt] else False if sell[dt] else held
         if old and new!=held:
             eid=n+'-'+r+'-'+str(dt.date())
-            action=('入场观察','退出观察')
+            action=('Entry watch','Exit watch')
             event=dict(symbol=n,rule=r,day=str(dt.date()),action=action[0 if new else 1],
                        currency='GBP' if n.endswith('.L') else 'USD',close=round(float(s[dt]),4),
                        values=f.loc[dt].round(6).to_dict(),
@@ -83,8 +83,8 @@ def main():
                 s=parse(Path('daily',n+'.json').read_bytes(),n).dropna()
                 for r in rs: scan(n,r,s,state)
                 print(n,s.index[-1].date(),*rs)
-            except Exception as exc: print(n,'检查失败',type(exc).__name__,str(exc))
-    else: sys.exit('参数错误')
+            except Exception as exc: print(n,'Check failed',type(exc).__name__,str(exc))
+    else: sys.exit('Invalid arguments')
     save(file,json.dumps(state,ensure_ascii=False,indent=2))
-    print('待发邮件',json.dumps(state['queue'],ensure_ascii=False))
+    print('Pending notifications',json.dumps(state['queue'],ensure_ascii=False))
 if __name__=='__main__': main()
