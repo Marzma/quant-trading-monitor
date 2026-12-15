@@ -1,0 +1,13 @@
+*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/requirements.txt
+!/settings.py
+!/refresh.py
+!/watch.py
+!/alerts.py
+!/compare.py
+!/month.py
+!/year.py
+!/run_london.py
